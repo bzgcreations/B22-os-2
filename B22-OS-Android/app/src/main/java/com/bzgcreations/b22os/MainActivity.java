@@ -2,9 +2,13 @@ package com.bzgcreations.b22os;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.app.role.RoleManager;
+import android.os.Build;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -114,7 +118,8 @@ public class MainActivity extends Activity {
         LinearLayout top = row();
         TextView brand = text("B22", 20, ink, true);
         top.addView(brand, new LinearLayout.LayoutParams(0,dp(42),1));
-        TextView status = text("●  READY", 11, muted, true);
+        TextView status = text(isDefaultLauncher() ? "●  DEFAULT" : "SET DEFAULT  ↗", 11, isDefaultLauncher() ? muted : accent, true);
+        status.setOnClickListener(v -> requestDefaultLauncher());
         top.addView(status, lp(-2,42));
         page.addView(top,lp(-1,42));
 
@@ -218,19 +223,24 @@ public class MainActivity extends Activity {
         Runnable refresh = () -> {
             list.removeAllViews();
             String q = input.getText().toString().toLowerCase(Locale.getDefault());
-            List<ApplicationInfo> apps = new ArrayList<>(getPackageManager().getInstalledApplications(PackageManager.GET_META_DATA));
-            Collections.sort(apps, new Comparator<ApplicationInfo>() {
-                public int compare(ApplicationInfo a, ApplicationInfo b) {
-                    return getPackageManager().getApplicationLabel(a).toString().compareToIgnoreCase(getPackageManager().getApplicationLabel(b).toString());
+            Intent launcherQuery = new Intent(Intent.ACTION_MAIN);
+            launcherQuery.addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> activities = getPackageManager().queryIntentActivities(launcherQuery, 0);
+            Collections.sort(activities, new Comparator<ResolveInfo>() {
+                public int compare(ResolveInfo a, ResolveInfo b) {
+                    return a.loadLabel(getPackageManager()).toString().compareToIgnoreCase(b.loadLabel(getPackageManager()).toString());
                 }
             });
-            for(ApplicationInfo app : apps) {
-                Intent launch = getPackageManager().getLaunchIntentForPackage(app.packageName);
-                if(launch == null) continue;
-                String label = getPackageManager().getApplicationLabel(app).toString();
+            java.util.HashSet<String> seenPackages = new java.util.HashSet<>();
+            for(ResolveInfo app : activities) {
+                if(app.activityInfo == null || !seenPackages.add(app.activityInfo.packageName)) continue;
+                String label = app.loadLabel(getPackageManager()).toString();
                 if(!label.toLowerCase(Locale.getDefault()).contains(q)) continue;
+                Intent launch = new Intent(Intent.ACTION_MAIN);
+                launch.addCategory(Intent.CATEGORY_LAUNCHER);
+                launch.setComponent(new ComponentName(app.activityInfo.packageName, app.activityInfo.name));
                 LinearLayout item = row(); pad(item,8,5,8,5);
-                ImageView icon = new ImageView(this); Drawable d = getPackageManager().getApplicationIcon(app); icon.setImageDrawable(d);
+                ImageView icon = new ImageView(this); icon.setImageDrawable(app.loadIcon(getPackageManager()));
                 item.addView(icon,lp(38,38));
                 TextView name = text(label,15,ink,false); pad(name,14,0,0,0); item.addView(name,new LinearLayout.LayoutParams(0,dp(54),1));
                 item.setOnClickListener(v -> { try { startActivity(launch); } catch(ActivityNotFoundException ignored){} root.removeView(overlay); drawerOpen=false; });
@@ -244,6 +254,38 @@ public class MainActivity extends Activity {
             public void afterTextChanged(android.text.Editable e){}
         });
         refresh.run();
+    }
+
+    private boolean isDefaultLauncher() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            RoleManager roles = getSystemService(RoleManager.class);
+            return roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME) && roles.isRoleHeld(RoleManager.ROLE_HOME);
+        }
+        return false;
+    }
+
+    private void requestDefaultLauncher() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                RoleManager roles = getSystemService(RoleManager.class);
+                if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                    startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), 2201);
+                    return;
+                }
+            }
+            startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
+        } catch (ActivityNotFoundException ex) {
+            Toast.makeText(this, "Open Android Home app settings to select B22 OS", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 2201) {
+            applyPalette();
+            buildHome();
+            Toast.makeText(this, isDefaultLauncher() ? "B22 OS is now your default launcher" : "B22 OS was not selected as the default launcher", Toast.LENGTH_SHORT).show();
+        }
     }
 
     @Override public void onBackPressed() {
