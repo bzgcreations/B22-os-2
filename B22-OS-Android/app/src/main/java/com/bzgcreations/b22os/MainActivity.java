@@ -259,9 +259,15 @@ public class MainActivity extends Activity {
     private boolean isDefaultLauncher() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             RoleManager roles = getSystemService(RoleManager.class);
-            return roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME) && roles.isRoleHeld(RoleManager.ROLE_HOME);
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                return roles.isRoleHeld(RoleManager.ROLE_HOME);
+            }
         }
-        return false;
+        Intent home = new Intent(Intent.ACTION_MAIN);
+        home.addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo currentHome = getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
+        return currentHome != null && currentHome.activityInfo != null
+                && getPackageName().equals(currentHome.activityInfo.packageName);
     }
 
     private void requestDefaultLauncher() {
